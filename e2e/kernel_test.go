@@ -20,7 +20,7 @@ import (
 // a kernel TUN device opened by github.com/wzshiming/tun and tunnels it to
 // an sshproxy server:
 //
-//	net.Dial -> kernel TUN -> Dialer.Tun ==ssh==> SimpleServer.OpenTun -> stack.Serve -> echo
+//	net.Dial -> kernel TUN -> Dialer.Tun ==ssh==> SimpleServer.ProxyDial -> stack.Serve -> echo
 //
 // It needs root, to create and configure the device; SSHPROXY_E2E_ROOT=1
 // turns it on.
@@ -67,7 +67,7 @@ func TestKernelTUN(t *testing.T) {
 	tunDone := make(chan error, 1)
 	go func() {
 		// Tun closes the device, which removes its interface and routes.
-		tunDone <- dial.Tun(ctx, sshproxy.TunModePointToPoint, sshproxy.TunUnitAny, NewPacketConn(dev))
+		tunDone <- dial.Tun(ctx, sshproxy.TunAddressAny, NewPacketConn(dev))
 	}()
 
 	var dialer net.Dialer

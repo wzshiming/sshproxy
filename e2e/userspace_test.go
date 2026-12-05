@@ -14,7 +14,7 @@ import (
 // TestUserspace runs a network stack at each end of a tunnel between an
 // sshproxy client and server, with no TUN device and no privileges:
 //
-//	netstack -> Dialer.Tun ==ssh==> SimpleServer.OpenTun -> stack.Serve -> echo
+//	netstack -> Dialer.Tun ==ssh==> SimpleServer.ProxyDial -> stack.Serve -> echo
 func TestUserspace(t *testing.T) {
 	srv, st := newTunnelServer(t, "ssh://u:p@127.0.0.1:0")
 	dial, err := sshproxy.NewDialer(srv.ProxyURL())
@@ -32,7 +32,7 @@ func TestUserspace(t *testing.T) {
 	defer cancel()
 	tunDone := make(chan error, 1)
 	go func() {
-		tunDone <- dial.Tun(ctx, sshproxy.TunModePointToPoint, sshproxy.TunUnitAny, NewPacketConn(dev))
+		tunDone <- dial.Tun(ctx, sshproxy.TunAddressAny, NewPacketConn(dev))
 	}()
 
 	for name, target := range map[string]netip.AddrPort{"tcp4": target4, "tcp6": target6} {

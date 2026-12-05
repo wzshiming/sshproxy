@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/wzshiming/sshd"
 	"github.com/wzshiming/sshproxy"
 	"github.com/wzshiming/tun/flow"
 	"github.com/wzshiming/tun/stack"
@@ -72,8 +73,13 @@ func newServerStack(t *testing.T) *serverStack {
 	return &serverStack{echo: serveEcho(t), ended: make(chan struct{}, 16)}
 }
 
-// OpenTun is the sshd.Server.OpenTun of the stack.
-func (s *serverStack) OpenTun(ctx context.Context, mode, unit uint32) (io.ReadWriteCloser, error) {
+// ProxyDial is the sshd.Server.ProxyDial of the stack: a tunnel gets a
+// network stack, anything else is dialed from this machine.
+func (s *serverStack) ProxyDial(ctx context.Context, network, address string) (net.Conn, error) {
+	if network != sshproxy.TunNetwork {
+		var dialer net.Dialer
+		return dialer.DialContext(ctx, network, address)
+	}
 	s.mu.Lock()
 	s.tunnels++
 	s.mu.Unlock()
@@ -83,7 +89,7 @@ func (s *serverStack) OpenTun(ctx context.Context, mode, unit uint32) (io.ReadWr
 		stack.Serve(context.Background(), NewDevice(link, testMTU), flow.HandlerFunc(s.serveFlow), stack.Options{MTU: testMTU})
 		s.ended <- struct{}{}
 	}()
-	return tunnel, nil
+	return sshd.TunDeviceConn(tunnel, address), nil
 }
 
 func (s *serverStack) opened() int {
@@ -161,7 +167,7 @@ func newTunnelServer(t *testing.T, address string) (*sshproxy.SimpleServer, *ser
 		t.Fatal(err)
 	}
 	st := newServerStack(t)
-	srv.OpenTun = st.OpenTun
+	srv.ProxyDial = st.ProxyDial
 	if err := srv.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}

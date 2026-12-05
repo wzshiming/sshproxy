@@ -21,7 +21,7 @@ import (
 const headroom = 16
 
 // NewPacketConn returns dev as a connection of one IP packet per Read and
-// Write, the device sshproxy.Dialer.Tun and sshd.Server.OpenTun take.
+// Write, the device sshproxy.Dialer.Tun and sshd.Server.ProxyDial take.
 func NewPacketConn(dev wgtun.Device) io.ReadWriteCloser {
 	c := &packetConn{dev: dev, bufs: make([][]byte, dev.BatchSize())}
 	for i := range c.bufs {
@@ -79,7 +79,7 @@ func (c *packetConn) Write(p []byte) (int, error) {
 func (c *packetConn) Close() error { return c.dev.Close() }
 
 // NewDevice returns a connection of one IP packet per Read and Write, such
-// as the tunnel sshproxy.Dialer.TunDialContext opens, as a Device of the
+// as the tunnel sshproxy.Dialer.DialContext opens, as a Device of the
 // given MTU for stack.Serve or any other user of a wireguard TUN.
 func NewDevice(conn io.ReadWriteCloser, mtu int) wgtun.Device {
 	d := &device{conn: conn, mtu: mtu, events: make(chan wgtun.Event, 1)}

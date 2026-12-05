@@ -17,32 +17,40 @@ This project is to add protocol support for the [Bridge](https://github.com/wzsh
 
 ### Tunnel
 
-`tun@openssh.com`, the tunnel forwarding of `ssh -w`, carries IP packets between a TUN device at each end. Neither end opens a device here: the caller passes one in, as an `io.ReadWriteCloser` whose every `Read` returns one IP packet and whose every `Write` takes one, without a packet information header.
+`tun@openssh.com`, the tunnel forwarding of `ssh -w`, carries IP packets between a TUN device at each end. Neither end opens a device here. A tunnel is dialed like any other connection, with the network `tun` and the unit of the remote device as the address: `any`, or `5` for tun5.
 
 Client, to this server or to OpenSSH's sshd with `PermitTunnel yes`:
 
 ```go
 dial, err := sshproxy.NewDialer("ssh://user:password@host:22")
 
-// Copies packets between dev and the remote device until either ends or ctx is done.
-err = dial.Tun(ctx, sshproxy.TunModePointToPoint, sshproxy.TunUnitAny, dev)
+// Each Read returns one IP packet from the remote device, each Write sends it one.
+tunnel, err := dial.DialContext(ctx, sshproxy.TunNetwork, sshproxy.TunAddressAny)
 
-// Or take the tunnel itself and move the packets yourself.
-tunnel, err := dial.TunDialContext(ctx, sshproxy.TunModePointToPoint, sshproxy.TunUnitAny)
+// Or let Tun copy the packets to and from a device of yours.
+err = dial.Tun(ctx, sshproxy.TunAddressAny, dev)
 ```
 
-Server, for this client or for `ssh -w`:
+Server, for this client or for `ssh -w`: `ProxyDial` is asked for the same network and address, and returns the device.
 
 ```go
 import _ "github.com/wzshiming/sshd/tun"
 
 srv, err := sshproxy.NewSimpleServer("ssh://user:password@:22")
-srv.OpenTun = func(ctx context.Context, mode, unit uint32) (io.ReadWriteCloser, error) {
-	return openMyDevice(unit)
+srv.ProxyDial = func(ctx context.Context, network, address string) (net.Conn, error) {
+	if network == sshproxy.TunNetwork {
+		dev, err := openMyDevice(address)
+		if err != nil {
+			return nil, err
+		}
+		return sshd.TunDeviceConn(dev, address), nil
+	}
+	var dialer net.Dialer
+	return dialer.DialContext(ctx, network, address)
 }
 ```
 
-Addresses and routes of the devices are up to the caller, as they are with `ssh -w`. A packet may be up to `sshproxy.TunMaxPacket` bytes. Only point-to-point tunnels are supported; Ethernet ones (`ssh -o Tunnel=ethernet`) are refused.
+A device is an `io.ReadWriteCloser` whose every `Read` returns one IP packet and whose every `Write` takes one, without a packet information header. Its addresses and routes are up to the caller, as they are with `ssh -w`. A packet may be up to `sshproxy.TunMaxPacket` bytes. Only point-to-point tunnels are supported; Ethernet ones (the network `tap`, `ssh -o Tunnel=ethernet`) are refused.
 
 [e2e](https://github.com/wzshiming/sshproxy/tree/master/e2e) holds adapters to and from the devices of [wireguard-go](https://pkg.go.dev/golang.zx2c4.com/wireguard/tun) and [wzshiming/tun](https://github.com/wzshiming/tun), and tests that run the tunnel between two network stacks, from a kernel TUN device, and against OpenSSH in both directions. It is a module of its own, so that those dependencies stay out of this one.
 

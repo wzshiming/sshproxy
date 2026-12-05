@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -128,7 +129,7 @@ func startOpenSSH(t *testing.T) *openSSH {
 // TestOpenSSHServer tunnels from an sshproxy client to OpenSSH's sshd, which
 // attaches the tunnel to a kernel TUN device of its container:
 //
-//	netstack -> Dialer.TunDialContext ==ssh==> sshd -> tun5 -> the container
+//	netstack -> Dialer.DialContext ==ssh==> sshd -> tun5 -> the container
 func TestOpenSSHServer(t *testing.T) {
 	o := startOpenSSH(t)
 	dial, err := sshproxy.NewDialerWithConfig(o.addr, o.clientConfig())
@@ -140,7 +141,7 @@ func TestOpenSSHServer(t *testing.T) {
 	defer cancel()
 
 	const unit = 5
-	tunnel, err := dial.TunDialContext(ctx, sshproxy.TunModePointToPoint, unit)
+	tunnel, err := dial.DialContext(ctx, sshproxy.TunNetwork, strconv.Itoa(unit))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +251,7 @@ func TestOpenSSHServer(t *testing.T) {
 	})
 
 	t.Run("ethernet is refused before dialing", func(t *testing.T) {
-		if _, err := dial.TunDialContext(ctx, sshd.TunModeEthernet, unit); !errors.Is(err, sshproxy.ErrTunModeUnsupported) {
+		if _, err := dial.DialContext(ctx, "tap", strconv.Itoa(unit)); !errors.Is(err, sshproxy.ErrTunModeUnsupported) {
 			t.Fatalf("err = %v, want ErrTunModeUnsupported", err)
 		}
 	})
@@ -259,7 +260,7 @@ func TestOpenSSHServer(t *testing.T) {
 // TestOpenSSHClient tunnels from OpenSSH's "ssh -w" in a container to an
 // sshproxy server on the host, which ends the tunnel in a network stack:
 //
-//	the container -> tun6 -> ssh -w ==ssh==> SimpleServer.OpenTun -> stack.Serve -> echo
+//	the container -> tun6 -> ssh -w ==ssh==> SimpleServer.ProxyDial -> stack.Serve -> echo
 func TestOpenSSHClient(t *testing.T) {
 	o := startOpenSSH(t)
 	o.exec(t, "ssh-keygen -q -t ed25519 -N '' -f /root/.ssh/id_ed25519")

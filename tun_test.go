@@ -6,10 +6,12 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"net"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/wzshiming/sshd"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -89,15 +91,28 @@ func tunIPv6Packet(size int) []byte {
 	return p
 }
 
-// newTunDialer returns a Dialer of a server whose tunnels end in the
-// returned device; a nil open leaves the server without tunnel support.
-func newTunDialer(t *testing.T, open func(ctx context.Context, mode, unit uint32) (io.ReadWriteCloser, error)) *Dialer {
+// newTunDialer returns a Dialer of a server whose tunnels end in the device
+// open returns for the unit asked for; a nil open leaves the server without
+// a ProxyDial, and so without tunnels.
+func newTunDialer(t *testing.T, open func(ctx context.Context, unit string) (io.ReadWriteCloser, error)) *Dialer {
 	t.Helper()
 	s, err := NewSimpleServer("ssh://u:p@:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.OpenTun = open
+	if open != nil {
+		s.ProxyDial = func(ctx context.Context, network, address string) (net.Conn, error) {
+			if network != TunNetwork {
+				var dialer net.Dialer
+				return dialer.DialContext(ctx, network, address)
+			}
+			dev, err := open(ctx, address)
+			if err != nil {
+				return nil, err
+			}
+			return sshd.TunDeviceConn(dev, address), nil
+		}
+	}
 	if err := s.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -110,23 +125,28 @@ func newTunDialer(t *testing.T, open func(ctx context.Context, mode, unit uint32
 	return dial
 }
 
-func TestTunDialContext(t *testing.T) {
+func TestDialContextTun(t *testing.T) {
 	remote := newMemDevice()
-	type request struct{ mode, unit uint32 }
-	requests := make(chan request, 1)
-	dial := newTunDialer(t, func(ctx context.Context, mode, unit uint32) (io.ReadWriteCloser, error) {
-		requests <- request{mode, unit}
+	units := make(chan string, 1)
+	dial := newTunDialer(t, func(ctx context.Context, unit string) (io.ReadWriteCloser, error) {
+		units <- unit
 		return remote, nil
 	})
 
-	conn, err := dial.TunDialContext(context.Background(), TunModePointToPoint, TunUnitAny)
+	conn, err := dial.DialContext(context.Background(), TunNetwork, TunAddressAny)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := <-requests; got != (request{TunModePointToPoint, TunUnitAny}) {
-		t.Fatalf("the server was asked for %+v, want point-to-point on any unit", got)
+	if got := <-units; got != TunAddressAny {
+		t.Fatalf("the server was asked for the unit %q, want any", got)
 	}
 	assertPoolLoads(t, dial, "with the tunnel open", 1)
+	if got := conn.RemoteAddr(); got.Network() != "tun" || got.String() != "any" {
+		t.Errorf("RemoteAddr = %s %s, want tun any", got.Network(), got)
+	}
+	if err := conn.SetDeadline(time.Now()); err == nil {
+		t.Error("SetDeadline succeeded on a tunnel")
+	}
 
 	buf := make([]byte, TunMaxPacket)
 	for name, pkt := range map[string][]byte{
@@ -178,10 +198,36 @@ func TestTunDialContext(t *testing.T) {
 	remote.waitClosed(t, "remote")
 }
 
-func TestTunDialContextRefused(t *testing.T) {
+func TestDialTun(t *testing.T) {
+	remote := newMemDevice()
+	units := make(chan string, 1)
+	dial := newTunDialer(t, func(ctx context.Context, unit string) (io.ReadWriteCloser, error) {
+		units <- unit
+		return remote, nil
+	})
+	conn, err := dial.Dial(TunNetwork, "5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := <-units; got != "5" {
+		t.Fatalf("the server was asked for the unit %q, want 5", got)
+	}
+	assertPoolLoads(t, dial, "with the tunnel open", 1)
+	pkt := tunIPv4Packet(100)
+	if _, err := conn.Write(pkt); err != nil {
+		t.Fatal(err)
+	}
+	if got := remote.receive(t); !bytes.Equal(got, pkt) {
+		t.Fatalf("the remote device received %d bytes, want the packet", len(got))
+	}
+	conn.Close()
+	assertPoolLoads(t, dial, "with the tunnel closed", 0)
+}
+
+func TestDialContextTunRefused(t *testing.T) {
 	t.Run("server without a device", func(t *testing.T) {
 		dial := newTunDialer(t, nil)
-		_, err := dial.TunDialContext(context.Background(), TunModePointToPoint, TunUnitAny)
+		_, err := dial.DialContext(context.Background(), TunNetwork, TunAddressAny)
 		var openErr *ssh.OpenChannelError
 		if !errors.As(err, &openErr) || openErr.Reason != ssh.Prohibited {
 			t.Fatalf("err = %v, want an OpenChannelError with reason Prohibited", err)
@@ -189,10 +235,10 @@ func TestTunDialContextRefused(t *testing.T) {
 		assertPoolLoads(t, dial, "after the refusal", 0)
 	})
 	t.Run("device fails to open", func(t *testing.T) {
-		dial := newTunDialer(t, func(context.Context, uint32, uint32) (io.ReadWriteCloser, error) {
+		dial := newTunDialer(t, func(context.Context, string) (io.ReadWriteCloser, error) {
 			return nil, errors.New("no device left")
 		})
-		_, err := dial.TunDialContext(context.Background(), TunModePointToPoint, 3)
+		_, err := dial.DialContext(context.Background(), TunNetwork, "3")
 		var openErr *ssh.OpenChannelError
 		if !errors.As(err, &openErr) || openErr.Reason != ssh.ConnectionFailed || openErr.Message != "no device left" {
 			t.Fatalf("err = %v, want an OpenChannelError carrying the server's error", err)
@@ -200,20 +246,29 @@ func TestTunDialContextRefused(t *testing.T) {
 	})
 	t.Run("ethernet", func(t *testing.T) {
 		dial := newTunDialer(t, nil)
-		_, err := dial.TunDialContext(context.Background(), 2, TunUnitAny)
+		_, err := dial.DialContext(context.Background(), "tap", TunAddressAny)
 		if !errors.Is(err, ErrTunModeUnsupported) {
-			t.Fatalf("err = %v, want ErrTunModeUnsupported", err)
+			t.Fatalf("DialContext: err = %v, want ErrTunModeUnsupported", err)
+		}
+		if _, err := dial.Dial("tap", TunAddressAny); !errors.Is(err, ErrTunModeUnsupported) {
+			t.Fatalf("Dial: err = %v, want ErrTunModeUnsupported", err)
+		}
+		for _, unit := range []string{"", "tun0", "-1", "2147483647", "4294967296"} {
+			var addrErr *net.AddrError
+			if _, err := dial.DialContext(context.Background(), TunNetwork, unit); !errors.As(err, &addrErr) {
+				t.Fatalf("unit %q: err = %v, want a net.AddrError", unit, err)
+			}
 		}
 		if got := poolLoads(dial); len(got) != 0 {
-			t.Fatalf("an unsupported mode dialed the server: pool = %v", got)
+			t.Fatalf("a tunnel that cannot be asked for dialed the server: pool = %v", got)
 		}
 	})
 }
 
-func TestTunDialContextCanceled(t *testing.T) {
+func TestDialContextTunCanceled(t *testing.T) {
 	release := make(chan struct{})
 	remote := newMemDevice()
-	dial := newTunDialer(t, func(ctx context.Context, mode, unit uint32) (io.ReadWriteCloser, error) {
+	dial := newTunDialer(t, func(ctx context.Context, unit string) (io.ReadWriteCloser, error) {
 		<-release
 		return remote, nil
 	})
@@ -224,7 +279,7 @@ func TestTunDialContextCanceled(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	_, err := dial.TunDialContext(ctx, TunModePointToPoint, TunUnitAny)
+	_, err := dial.DialContext(ctx, TunNetwork, TunAddressAny)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err = %v, want context.DeadlineExceeded", err)
 	}
@@ -239,14 +294,14 @@ func TestTunDialContextCanceled(t *testing.T) {
 
 func TestTun(t *testing.T) {
 	remote := newMemDevice()
-	dial := newTunDialer(t, func(context.Context, uint32, uint32) (io.ReadWriteCloser, error) {
+	dial := newTunDialer(t, func(context.Context, string) (io.ReadWriteCloser, error) {
 		return remote, nil
 	})
 	local := newMemDevice()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- dial.Tun(ctx, TunModePointToPoint, TunUnitAny, local) }()
+	go func() { done <- dial.Tun(ctx, TunAddressAny, local) }()
 
 	out, back := tunIPv4Packet(1400), tunIPv6Packet(1400)
 	local.send <- out
@@ -275,7 +330,7 @@ func TestTun(t *testing.T) {
 func TestTunRefusedClosesDevice(t *testing.T) {
 	dial := newTunDialer(t, nil)
 	local := newMemDevice()
-	err := dial.Tun(context.Background(), TunModePointToPoint, TunUnitAny, local)
+	err := dial.Tun(context.Background(), TunAddressAny, local)
 	var openErr *ssh.OpenChannelError
 	if !errors.As(err, &openErr) {
 		t.Fatalf("Tun = %v, want an OpenChannelError", err)
