@@ -1,5 +1,5 @@
-github.com/wzshiming/sshd v0.2.5 h1:tJ4CukRzIHrOjNZscxnHgIt/qh7gggzHnMbkkoOMB5I=
-github.com/wzshiming/sshd v0.2.5/go.mod h1:IwV2OzhzyaphzOT7ee/+OF/X42Ht3A9tqk72UOOO3VY=
+github.com/wzshiming/sshd v0.3.1-0.20261205185018-b5ea5ebcba45 h1:4ubCukdJkeBRfRl8KNRaiRV3oYrEqToqoVn9ds+RBio=
+github.com/wzshiming/sshd v0.3.1-0.20261205185018-b5ea5ebcba45/go.mod h1:6pFrAv5SW3mtKsdH9RcS4MZJgJEudHiXPTUBKZ5MxLA=
 golang.org/x/crypto v0.52.0 h1:RMs7fP2rXdep0CftQlK8Uf+kibLm7qkCcradZWYz988=
 golang.org/x/crypto v0.52.0/go.mod h1:1QgfPxDqh0T2M/elOJtp9RvuR95kVjir0e6/BvEmGbc=
 golang.org/x/sys v0.45.0 h1:dO4czNzziLiiXplLQgBCEpCvXQ3dnkn0SdaZSYdQ+FY=

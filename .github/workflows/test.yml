@@ -37,3 +37,41 @@ jobs:
       run: go build ./...
     - name: Test
       run: go test -race -count=1 ./...
+
+  # The tunnel forwarding against network stacks, a kernel TUN device and
+  # OpenSSH. A module of its own, as its dependencies need a newer Go.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: e2e
+    steps:
+    - uses: actions/checkout@v6
+    - name: Set up Go
+      uses: actions/setup-go@v6
+      with:
+        go-version-file: e2e/go.mod
+        cache-dependency-path: e2e/go.sum
+    - name: Check go.mod is tidy
+      run: go mod tidy -diff
+    - name: Vet
+      run: go vet ./...
+    - name: Build test binary
+      run: go test -c -race -o "$RUNNER_TEMP/e2e.test" .
+    # Each run fails unless the tests it must run report PASS, so a test
+    # skipped by mistake cannot go unnoticed.
+    - name: Userspace
+      run: |
+        "$RUNNER_TEMP/e2e.test" -test.v -test.timeout 10m -test.run 'TestUserspace' | tee "$RUNNER_TEMP/e2e-user.log"
+        grep -qF -- "--- PASS: TestUserspace (" "$RUNNER_TEMP/e2e-user.log" || { echo "TestUserspace did not pass"; exit 1; }
+    - name: Kernel TUN
+      run: |
+        sudo -n env SSHPROXY_E2E_ROOT=1 "$RUNNER_TEMP/e2e.test" -test.v -test.timeout 10m -test.run 'TestKernelTUN' | tee "$RUNNER_TEMP/e2e-root.log"
+        grep -qF -- "--- PASS: TestKernelTUN (" "$RUNNER_TEMP/e2e-root.log" || { echo "TestKernelTUN did not pass"; exit 1; }
+    - name: OpenSSH
+      run: |
+        SSHPROXY_E2E_DOCKER=1 "$RUNNER_TEMP/e2e.test" -test.v -test.timeout 10m -test.run 'TestOpenSSH' | tee "$RUNNER_TEMP/e2e-openssh.log"
+        for t in TestOpenSSHServer TestOpenSSHClient; do
+          grep -qF -- "--- PASS: $t (" "$RUNNER_TEMP/e2e-openssh.log" || { echo "$t did not pass"; exit 1; }
+        done
