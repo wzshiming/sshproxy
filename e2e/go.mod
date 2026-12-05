@@ -3,7 +3,7 @@ module github.com/wzshiming/sshproxy/e2e
 go 1.27.3
 
 require (
-	github.com/wzshiming/sshd v0.3.1-0.20261205184136-18df84033232
+	github.com/wzshiming/sshd v0.3.1-0.20261205185018-b5ea5ebcba45
 	github.com/wzshiming/sshproxy v0.0.0
 	github.com/wzshiming/tun v0.0.0-20261202045139-16efe3a66349
 	golang.org/x/crypto v0.59.0

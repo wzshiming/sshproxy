@@ -34,8 +34,6 @@ err = dial.Tun(ctx, sshproxy.TunAddressAny, dev)
 Server, for this client or for `ssh -w`: `ProxyDial` is asked for the same network and address, and returns the device.
 
 ```go
-import _ "github.com/wzshiming/sshd/tun"
-
 srv, err := sshproxy.NewSimpleServer("ssh://user:password@:22")
 srv.ProxyDial = func(ctx context.Context, network, address string) (net.Conn, error) {
 	if network == sshproxy.TunNetwork {
@@ -43,7 +41,7 @@ srv.ProxyDial = func(ctx context.Context, network, address string) (net.Conn, er
 		if err != nil {
 			return nil, err
 		}
-		return sshd.TunDeviceConn(dev, address), nil
+		return tun.DeviceConn(dev, address), nil // github.com/wzshiming/sshd/tun
 	}
 	var dialer net.Dialer
 	return dialer.DialContext(ctx, network, address)

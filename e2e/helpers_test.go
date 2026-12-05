@@ -12,13 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wzshiming/sshd"
+	sshdtun "github.com/wzshiming/sshd/tun"
 	"github.com/wzshiming/sshproxy"
 	"github.com/wzshiming/tun/flow"
 	"github.com/wzshiming/tun/stack"
 	"github.com/wzshiming/tun/stack/icmp"
-
-	_ "github.com/wzshiming/sshd/tun"
 )
 
 const (
@@ -89,7 +87,7 @@ func (s *serverStack) ProxyDial(ctx context.Context, network, address string) (n
 		stack.Serve(context.Background(), NewDevice(link, testMTU), flow.HandlerFunc(s.serveFlow), stack.Options{MTU: testMTU})
 		s.ended <- struct{}{}
 	}()
-	return sshd.TunDeviceConn(tunnel, address), nil
+	return sshdtun.DeviceConn(tunnel, address), nil
 }
 
 func (s *serverStack) opened() int {

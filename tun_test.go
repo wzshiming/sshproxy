@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wzshiming/sshd"
+	"github.com/wzshiming/sshd/tun"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -110,7 +110,7 @@ func newTunDialer(t *testing.T, open func(ctx context.Context, unit string) (io.
 			if err != nil {
 				return nil, err
 			}
-			return sshd.TunDeviceConn(dev, address), nil
+			return tun.DeviceConn(dev, address), nil
 		}
 	}
 	if err := s.Start(context.Background()); err != nil {

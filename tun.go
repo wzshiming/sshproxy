@@ -6,6 +6,7 @@ import (
 	"net"
 
 	"github.com/wzshiming/sshd"
+	"github.com/wzshiming/sshd/tun"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -25,19 +26,19 @@ import (
 // The remote host refusing the tunnel is reported as an *ssh.OpenChannelError.
 //
 // A server is asked for the same network and address: its ProxyDial opens
-// the device the tunnel forwards to, see sshd.TunDeviceConn.
-const TunNetwork = sshd.TunNetwork
+// the device the tunnel forwards to, see tun.DeviceConn.
+const TunNetwork = tun.Network
 
 // TunAddressAny is the address that lets the remote host choose the unit of
 // its tunnel device.
-const TunAddressAny = sshd.TunAddressAny
+const TunAddressAny = tun.AddressAny
 
 // TunMaxPacket is the largest packet a tunnel carries.
-const TunMaxPacket = sshd.TunMaxPacket
+const TunMaxPacket = tun.MaxPacket
 
 // ErrTunModeUnsupported reports the network "tap", the layer 2 tunnel of
 // "ssh -o Tunnel=ethernet", which is not supported.
-var ErrTunModeUnsupported = sshd.ErrTunModeUnsupported
+var ErrTunModeUnsupported = tun.ErrModeUnsupported
 
 // isTunNetwork reports whether network asks for a tunnel rather than for a
 // connection the remote host dials.
@@ -50,7 +51,7 @@ func tunUnit(network, address string) (uint32, error) {
 	if network != TunNetwork {
 		return 0, ErrTunModeUnsupported
 	}
-	return sshd.ParseTunAddress(address)
+	return tun.ParseAddress(address)
 }
 
 // dialTun opens a tunnel to the unit through cli, see TunNetwork.
@@ -63,7 +64,7 @@ func (d *Dialer) dialTun(ctx context.Context, cli *ssh.Client, unit uint32) (net
 	done := make(chan opened, 1)
 	go func() {
 		msg := sshd.TunChannelOpenMsg{Mode: sshd.TunModePointToPoint, Unit: unit}
-		ch, reqs, err := cli.OpenChannel(sshd.TunChannelType, ssh.Marshal(&msg))
+		ch, reqs, err := cli.OpenChannel(tun.ChannelType, ssh.Marshal(&msg))
 		done <- opened{ch, reqs, err}
 	}()
 	var o opened
@@ -84,7 +85,7 @@ func (d *Dialer) dialTun(ctx context.Context, cli *ssh.Client, unit uint32) (net
 	}
 	go ssh.DiscardRequests(o.reqs)
 
-	conn, err := sshd.NewTunConn(o.ch, sshd.TunModePointToPoint, sshd.FormatTunAddress(unit))
+	conn, err := tun.NewConn(o.ch, sshd.TunModePointToPoint, tun.FormatAddress(unit))
 	if err != nil {
 		o.ch.Close()
 		return nil, err
