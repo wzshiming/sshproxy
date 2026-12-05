@@ -27,6 +27,7 @@ import (
 	_ "github.com/wzshiming/sshd/directtcp"
 	_ "github.com/wzshiming/sshd/streamlocalforward"
 	_ "github.com/wzshiming/sshd/tcpforward"
+	_ "github.com/wzshiming/sshd/tun"
 
 	"golang.org/x/crypto/ssh"
 )
