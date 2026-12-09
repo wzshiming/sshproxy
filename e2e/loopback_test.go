@@ -35,6 +35,7 @@ func TestLoopback(t *testing.T) {
 	t.Run("pool", loopbackPool)
 	t.Run("keepalive", loopbackKeepAlive)
 	t.Run("proxy dial", loopbackProxyDial)
+	t.Run("tunnel", loopbackTunnel)
 }
 
 // writeFile writes a file of the test, that only this user may read, and

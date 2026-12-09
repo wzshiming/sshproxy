@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/wzshiming/sshd/tun"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -587,13 +588,30 @@ func (d *Dialer) CommandDialContext(ctx context.Context, name string, args ...st
 	return conn2, nil
 }
 
+// DialContext connects to the address from the remote host. For the networks
+// TunNetworkPointToPoint and TunNetworkEthernet it opens a tunnel to a
+// device of the remote host instead.
 func (d *Dialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	var unit uint32
+	mode, tunnel := tunMode(network)
+	if tunnel {
+		var err error
+		if unit, err = tun.ParseAddress(address); err != nil {
+			return nil, err
+		}
+	}
+
 	cli, err := d.SSHClient(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	conn, err := cli.DialContext(ctx, network, address)
+	var conn net.Conn
+	if tunnel {
+		conn, err = d.dialTun(ctx, cli, mode, unit)
+	} else {
+		conn, err = cli.DialContext(ctx, network, address)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -605,6 +623,15 @@ func (d *Dialer) DialContext(ctx context.Context, network, address string) (net.
 // bound it, the wait for the remote host to open the connection is limited by
 // the timeout of the Dialer, as is the connection to the SSH server itself.
 func (d *Dialer) Dial(network, address string) (net.Conn, error) {
+	var unit uint32
+	mode, tunnel := tunMode(network)
+	if tunnel {
+		var err error
+		if unit, err = tun.ParseAddress(address); err != nil {
+			return nil, err
+		}
+	}
+
 	ctx := context.Background()
 	cli, err := d.SSHClient(ctx)
 	if err != nil {
@@ -617,7 +644,12 @@ func (d *Dialer) Dial(network, address string) (net.Conn, error) {
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	conn, err := cli.DialContext(ctx, network, address)
+	var conn net.Conn
+	if tunnel {
+		conn, err = d.dialTun(ctx, cli, mode, unit)
+	} else {
+		conn, err = cli.DialContext(ctx, network, address)
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, fmt.Errorf("ssh: dialing %s through %s exceeded the %v timeout: %w", address, d.host, timeout, err)

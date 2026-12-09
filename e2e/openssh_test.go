@@ -101,6 +101,8 @@ func startOpenSSH(t *testing.T) *openSSH {
 	rand.Read(password)
 	o := &openSSH{user: newKey(t), password: hex.EncodeToString(password)}
 	args := []string{"run", "-d",
+		// For the tunnel devices of sshd and of ssh -w.
+		"--cap-add", "NET_ADMIN", "--device", "/dev/net/tun",
 		"--add-host", "host.docker.internal:host-gateway",
 		"-p", "127.0.0.1::22",
 		"-e", "AUTHORIZED_KEY=" + strings.TrimSpace(string(o.user.authorized)),
@@ -459,6 +461,8 @@ func TestOpenSSHServer(t *testing.T) {
 		defer conn.Close()
 		assertEcho(t, conn, "hello again")
 	})
+
+	t.Run("tunnel", func(t *testing.T) { openSSHServerTunnel(t, o, dial) })
 }
 
 // sshOptions come after those of a test, that they are the defaults of: the
@@ -780,4 +784,6 @@ func TestOpenSSHClient(t *testing.T) {
 			t.Errorf("a forward that is not allowed was set up: %q", out)
 		}
 	})
+
+	t.Run("tunnel", func(t *testing.T) { openSSHClientTunnel(t, o, authorized) })
 }

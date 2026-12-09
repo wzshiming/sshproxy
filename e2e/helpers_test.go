@@ -284,9 +284,19 @@ func accepted(srv *sshproxy.SimpleServer) int64 {
 // startServer starts the sshproxy server of the URL addr.
 func startServer(t *testing.T, addr string) *sshproxy.SimpleServer {
 	t.Helper()
+	return startServerWith(t, addr, nil)
+}
+
+// startServerWith starts the sshproxy server of the URL addr, after
+// configure, if not nil, has set it up further.
+func startServerWith(t *testing.T, addr string, configure func(*sshproxy.SimpleServer)) *sshproxy.SimpleServer {
+	t.Helper()
 	srv, err := sshproxy.NewSimpleServer(addr)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if configure != nil {
+		configure(srv)
 	}
 	logger := &testLogger{t: t}
 	srv.Logger = logger
