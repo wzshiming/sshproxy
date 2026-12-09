@@ -23,4 +23,5 @@ exec /usr/sbin/sshd -D -e \
 	-o MaxStartups=100 \
 	-o AllowTcpForwarding=yes \
 	-o AllowStreamLocalForwarding=yes \
-	-o StreamLocalBindUnlink=yes
+	-o StreamLocalBindUnlink=yes \
+	-o PermitTunnel=yes
