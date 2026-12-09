@@ -99,6 +99,10 @@ func parseClientConfig(addr string) (*clientConfig, error) {
 			hostKeys = append(hostKeys, keys...)
 		}
 		config.HostKeyCallback = fixedHostKeys(hostKeys)
+		// Of its keys, the server presents one of an algorithm that the
+		// client asks for: asking for those of the known keys only keeps it
+		// from presenting another key, that it has as well.
+		config.HostKeyAlgorithms = hostKeyAlgorithms(hostKeys)
 	}
 
 	identityDatas, err := getQuery(ur.Query()["identity_data"], ur.Query()["identity_file"])
@@ -167,6 +171,30 @@ func parseAuthorizedKeys(data []byte) ([]ssh.PublicKey, error) {
 		data = rest
 	}
 	return keys, nil
+}
+
+// hostKeyAlgorithms returns the algorithms by which a server proves that it
+// holds one of keys, those of the first key first.
+func hostKeyAlgorithms(keys []ssh.PublicKey) []string {
+	var algos []string
+	for _, key := range keys {
+		var keyAlgos []string
+		switch keyType := key.Type(); keyType {
+		case ssh.KeyAlgoRSA:
+			// An RSA key signs with any of these.
+			keyAlgos = []string{ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSA}
+		case ssh.CertAlgoRSAv01:
+			keyAlgos = []string{ssh.CertAlgoRSASHA256v01, ssh.CertAlgoRSASHA512v01, ssh.CertAlgoRSAv01}
+		default:
+			keyAlgos = []string{keyType}
+		}
+		for _, algo := range keyAlgos {
+			if !slices.Contains(algos, algo) {
+				algos = append(algos, algo)
+			}
+		}
+	}
+	return algos
 }
 
 func fixedHostKeys(keys []ssh.PublicKey) ssh.HostKeyCallback {
