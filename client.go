@@ -109,12 +109,18 @@ func parseClientConfig(addr string) (*clientConfig, error) {
 	if err != nil {
 		return nil, err
 	}
+	var signers []ssh.Signer
 	for _, data := range identityDatas {
 		signer, err := ssh.ParsePrivateKey(data)
 		if err != nil {
 			return nil, err
 		}
-		config.Auth = append(config.Auth, ssh.PublicKeys(signer))
+		signers = append(signers, signer)
+	}
+	if len(signers) != 0 {
+		// The client tries a method of authentication once: the keys are
+		// those of one method, for it to try every one of them.
+		config.Auth = append(config.Auth, ssh.PublicKeys(signers...))
 	}
 
 	var timeout = 30 * time.Second
