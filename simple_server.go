@@ -3,6 +3,7 @@ package sshproxy
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"fmt"
 	"net"
 	"net/url"
@@ -32,11 +33,16 @@ func NewSimpleServer(addr string) (*SimpleServer, error) {
 	if err != nil {
 		return nil, err
 	}
+	handshakeTimeout, err := serverHandshakeTimeout(addr)
+	if err != nil {
+		return nil, err
+	}
 
 	s := &SimpleServer{
 		Server: Server{
-			ServerConfig:    *config,
-			UserPermissions: userPermissions,
+			ServerConfig:     *config,
+			UserPermissions:  userPermissions,
+			HandshakeTimeout: handshakeTimeout,
 		},
 		Network:  "tcp",
 		Address:  host,
@@ -44,6 +50,33 @@ func NewSimpleServer(addr string) (*SimpleServer, error) {
 		Password: pwd,
 	}
 	return s, nil
+}
+
+// defaultHandshakeTimeout is the time a client has to authenticate, as
+// sshd.NewServer gives it: a connection that has not by then is closed.
+const defaultHandshakeTimeout = 10 * time.Second
+
+// serverHandshakeTimeout returns the handshake_timeout of addr, "0" for none.
+func serverHandshakeTimeout(addr string) (time.Duration, error) {
+	ur, err := url.Parse(addr)
+	if err != nil {
+		return 0, err
+	}
+	str := ur.Query().Get("handshake_timeout")
+	if str == "" {
+		return defaultHandshakeTimeout, nil
+	}
+	timeout, err := time.ParseDuration(str)
+	if err != nil || timeout < 0 {
+		return 0, fmt.Errorf("invalid handshake_timeout: %q", str)
+	}
+	return timeout, nil
+}
+
+// equal reports whether a and b are equal, in a time that does not tell
+// how much of them is.
+func equal(a, b string) bool {
+	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }
 
 func serverConfig(addr string) (user, pwd, host string, config *ssh.ServerConfig, userPermissions func(user string) sshd.Permissions, err error) {
@@ -64,7 +97,10 @@ func serverConfig(addr string) (user, pwd, host string, config *ssh.ServerConfig
 		user := user
 		pwd := pwd
 		config.PasswordCallback = func(conn ssh.ConnMetadata, password []byte) (*ssh.Permissions, error) {
-			if conn.User() == user && string(password) == pwd {
+			// Both are compared, whatever the first gives.
+			userOK := equal(conn.User(), user)
+			pwdOK := equal(string(password), pwd)
+			if userOK && pwdOK {
 				return nil, nil
 			}
 			return nil, fmt.Errorf("denied")
@@ -155,7 +191,10 @@ func serverConfig(addr string) (user, pwd, host string, config *ssh.ServerConfig
 			permissionsFileUpdatePeriod := time.Duration(0)
 			permissionsFileUpdatePeriods := ur.Query()["permissions_file_update_period"]
 			if len(permissionsFileUpdatePeriods) != 0 {
-				permissionsFileUpdatePeriod, _ = time.ParseDuration(permissionsFileUpdatePeriods[0])
+				permissionsFileUpdatePeriod, err = time.ParseDuration(permissionsFileUpdatePeriods[0])
+				if err != nil || permissionsFileUpdatePeriod < 0 {
+					return "", "", "", nil, nil, fmt.Errorf("invalid permissions_file_update_period: %q", permissionsFileUpdatePeriods[0])
+				}
 			}
 			userPermissions = func(user string) sshd.Permissions {
 				file, ok := userFile(homeDir, user, sshDirName, permissionsFileName)
@@ -183,8 +222,15 @@ func serverConfig(addr string) (user, pwd, host string, config *ssh.ServerConfig
 		}
 	}
 
-	// must have be authenticated or not, default is false
-	authenticate, _ := strconv.ParseBool(ur.Query().Get("authenticate"))
+	// must have be authenticated or not, default is false. A value that is
+	// not a boolean is an error, not false: it would leave the server open.
+	authenticate := false
+	if authenticateStr := ur.Query().Get("authenticate"); authenticateStr != "" {
+		authenticate, err = strconv.ParseBool(authenticateStr)
+		if err != nil {
+			return "", "", "", nil, nil, fmt.Errorf("invalid authenticate: %q", authenticateStr)
+		}
+	}
 	if !authenticate && config.PasswordCallback == nil && config.PublicKeyCallback == nil && config.KeyboardInteractiveCallback == nil {
 		config.NoClientAuth = true
 	}
@@ -208,7 +254,8 @@ func userFile(homeDir, user, sshDirName, name string) (string, bool) {
 	return filepath.Join(homeDir, user, sshDirName, name), true
 }
 
-// Run the server
+// Run the server until it is closed, or until ctx is done, which closes it.
+// It returns sshd.ErrServerClosed then.
 func (s *SimpleServer) Run(ctx context.Context) error {
 	var listenConfig net.ListenConfig
 	if s.Listener == nil {
@@ -219,6 +266,8 @@ func (s *SimpleServer) Run(ctx context.Context) error {
 		s.Listener = listener
 	}
 	s.Address = s.Listener.Addr().String()
+	stop := context.AfterFunc(ctx, func() { s.Server.Close() })
+	defer stop()
 	return s.Serve(s.Listener)
 }
 
@@ -237,12 +286,17 @@ func (s *SimpleServer) Start(ctx context.Context) error {
 	return nil
 }
 
-// Close closes the listener
+// Close closes the listener and every connection the server serves, as
+// Server.Close does; see Server.Shutdown to let them end first.
 func (s *SimpleServer) Close() error {
-	if s.Listener == nil {
-		return nil
+	err := s.Server.Close()
+	if s.Listener != nil {
+		// Also when it is not served yet.
+		if lerr := s.Listener.Close(); lerr != nil && !sshd.IsClosedConnError(lerr) && err == nil {
+			err = lerr
+		}
 	}
-	return s.Listener.Close()
+	return err
 }
 
 // ProxyURL returns the URL of the proxy

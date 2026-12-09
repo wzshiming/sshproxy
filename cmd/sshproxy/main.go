@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/subtle"
 	"flag"
 	"fmt"
 	"log"
@@ -56,7 +57,10 @@ func main() {
 	}
 	if username != "" && password != "" {
 		svc.ServerConfig.PasswordCallback = func(conn ssh.ConnMetadata, pwd []byte) (*ssh.Permissions, error) {
-			if conn.User() == username && password == string(pwd) {
+			// Both are compared, whatever the first gives.
+			userOK := subtle.ConstantTimeCompare([]byte(conn.User()), []byte(username)) == 1
+			pwdOK := subtle.ConstantTimeCompare(pwd, []byte(password)) == 1
+			if userOK && pwdOK {
 				return nil, nil
 			}
 			return nil, fmt.Errorf("denied")
