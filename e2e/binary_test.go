@@ -80,9 +80,9 @@ func TestBinary(t *testing.T) {
 		address := start(t)
 		dial := newDialer(t, sshURL(nil, address))
 		ctx := context.Background()
-		t.Run("dial tcp", func(t *testing.T) { dialTests(t, dial, "tcp", serveEcho(t), issueHalfClose) })
+		t.Run("dial tcp", func(t *testing.T) { dialTests(t, dial, "tcp", serveEcho(t)) })
 		t.Run("dial unix", func(t *testing.T) {
-			dialTests(t, dial, "unix", serveEchoOn(t, "unix", filepath.Join(socketDir(t), "echo.sock")), issueHalfClose)
+			dialTests(t, dial, "unix", serveEchoOn(t, "unix", filepath.Join(socketDir(t), "echo.sock")))
 		})
 		t.Run("listen tcp", func(t *testing.T) {
 			ln, err := dial.Listen(ctx, "tcp", ":0")
@@ -96,7 +96,7 @@ func TestBinary(t *testing.T) {
 			}
 			listenTests(t, ln, func() (net.Conn, error) {
 				return net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", port), 10*time.Second)
-			}, issueHalfClose)
+			})
 		})
 		t.Run("listen unix", func(t *testing.T) {
 			path := filepath.Join(socketDir(t), "forward.sock")
@@ -105,7 +105,7 @@ func TestBinary(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer ln.Close()
-			listenTests(t, ln, func() (net.Conn, error) { return net.DialTimeout("unix", path, 10*time.Second) }, issueHalfClose)
+			listenTests(t, ln, func() (net.Conn, error) { return net.DialTimeout("unix", path, 10*time.Second) })
 		})
 		t.Run("no command", func(t *testing.T) {
 			// The command forwards, and runs nothing.

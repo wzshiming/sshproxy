@@ -31,27 +31,6 @@ import (
 // bulkSize is enough to fill the channel window many times over.
 const bulkSize = 8 << 20
 
-// The known issues of the server of sshproxy, which are those of the version
-// of github.com/wzshiming/sshd it is on. Each goes with the version that has
-// the fix of https://github.com/wzshiming/sshd/pull/10.
-const (
-	issueHalfClose      = "sshd ends a tunnel as one of its directions ends, and with it what the other still carried"
-	issueForwardAddress = "sshd names 0.0.0.0 as the address of every forward, which a client that asked for another does not know"
-	issueForwardEnd     = "sshd keeps listening for a forward after the connection that asked for it ended, or after it refused a channel"
-	issueIPv6           = "sshd leaves the brackets off an IPv6 address that it dials or listens on"
-	issueCommandEnd     = "sshd waits for the input of a command that has exited"
-)
-
-// knownIssue skips a test of behavior that is known to be broken, for the
-// reason given. SSHPROXY_E2E_KNOWN_ISSUES=1 runs these tests all the same,
-// to see whether they still fail.
-func knownIssue(t *testing.T, reason string) {
-	t.Helper()
-	if os.Getenv("SSHPROXY_E2E_KNOWN_ISSUES") != "1" {
-		t.Skip("known issue: " + reason)
-	}
-}
-
 // serveEcho returns the address of a local TCP server that echoes each
 // connection until the client stops writing.
 func serveEcho(t *testing.T) string {

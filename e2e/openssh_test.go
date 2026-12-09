@@ -263,15 +263,15 @@ func TestOpenSSHServer(t *testing.T) {
 	})
 
 	t.Run("dial", func(t *testing.T) {
-		t.Run("tcp4", func(t *testing.T) { dialTests(t, dial, "tcp", "127.0.0.1:"+echoPort, "") })
+		t.Run("tcp4", func(t *testing.T) { dialTests(t, dial, "tcp", "127.0.0.1:"+echoPort) })
 		t.Run("tcp6", func(t *testing.T) {
 			if !o.ipv6 {
 				t.Skip("the kernel has no IPv6")
 			}
-			dialTests(t, dial, "tcp", "[::1]:"+echoPort, "")
+			dialTests(t, dial, "tcp", "[::1]:"+echoPort)
 		})
-		t.Run("host name", func(t *testing.T) { dialTests(t, dial, "tcp", "localhost:"+echoPort, "") })
-		t.Run("unix", func(t *testing.T) { dialTests(t, dial, "unix", echoSocket, "") })
+		t.Run("host name", func(t *testing.T) { dialTests(t, dial, "tcp", "localhost:"+echoPort) })
+		t.Run("unix", func(t *testing.T) { dialTests(t, dial, "unix", echoSocket) })
 		t.Run("without a context", func(t *testing.T) {
 			conn, err := dial.Dial("tcp", "127.0.0.1:"+echoPort)
 			if err != nil {
@@ -328,7 +328,7 @@ func TestOpenSSHServer(t *testing.T) {
 					dctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 					defer cancel()
 					return dial.DialContext(dctx, "tcp", net.JoinHostPort(host, port))
-				}, "")
+				})
 				// listenTests closed the listener.
 				again, err := dial.Listen(ctx, "tcp", net.JoinHostPort(host, port))
 				if err != nil {
@@ -353,7 +353,7 @@ func TestOpenSSHServer(t *testing.T) {
 				dctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 				defer cancel()
 				return dial.DialContext(dctx, "unix", path)
-			}, "")
+			})
 			again, err := dial.Listen(ctx, "unix", path)
 			if err != nil {
 				t.Fatalf("listening on the path of a closed listener: %v", err)
@@ -387,7 +387,7 @@ func TestOpenSSHServer(t *testing.T) {
 			// pgrep does not find itself.
 			_, err := dockerRun("exec", o.id, "pgrep", "-f", commandLine)
 			return err == nil
-		}, "")
+		})
 	})
 
 	t.Run("pool", func(t *testing.T) {
@@ -415,7 +415,7 @@ func TestOpenSSHServer(t *testing.T) {
 		// The sshd of the container once more, reached from itself.
 		inner := newDialer(t, sshURL(url.UserPassword("root", o.password), "127.0.0.1:22"))
 		inner.ProxyDial = dial.DialContext
-		dialTests(t, inner, "tcp", "127.0.0.1:"+echoPort, "")
+		dialTests(t, inner, "tcp", "127.0.0.1:"+echoPort)
 	})
 
 	// Last, as it stops the container for a while.
@@ -609,10 +609,7 @@ func TestOpenSSHClient(t *testing.T) {
 			t.Helper()
 			t.Run("echo", func(t *testing.T) { o.assertEcho(t, address) })
 			t.Run("bulk", func(t *testing.T) { o.assertStreamEcho(t, address) })
-			t.Run("half-close", func(t *testing.T) {
-				knownIssue(t, issueHalfClose)
-				o.assertBulkEcho(t, command)
-			})
+			t.Run("half-close", func(t *testing.T) { o.assertBulkEcho(t, command) })
 		}
 
 		t.Run("stdio", func(t *testing.T) {
@@ -631,7 +628,6 @@ func TestOpenSSHClient(t *testing.T) {
 			if !hasIPv6() {
 				t.Skip("this machine has no IPv6")
 			}
-			knownIssue(t, issueIPv6)
 			forward(t, "-L 127.0.0.1:7003:"+serveEchoOn(t, "tcp", "[::1]:0"))
 			tests(t, "TCP:127.0.0.1:7003", "nc -N -w 120 127.0.0.1 7003")
 		})
@@ -677,20 +673,14 @@ func TestOpenSSHClient(t *testing.T) {
 
 		// A remote forward listens on the host, and ends at the echo server
 		// of the container. bind is the address ssh asks the server for.
-		for _, bind := range []struct {
-			name, address string
-			issue         string
-		}{
-			{"remote on the default address", "", issueForwardAddress},
-			{"remote on localhost", "localhost:", issueForwardAddress},
-			{"remote on 127.0.0.1", "127.0.0.1:", issueForwardAddress},
-			{"remote on 0.0.0.0", "0.0.0.0:", ""},
-			{"remote on every address", "'*':", issueForwardAddress},
+		for _, bind := range []struct{ name, address string }{
+			{"remote on the default address", ""},
+			{"remote on localhost", "localhost:"},
+			{"remote on 127.0.0.1", "127.0.0.1:"},
+			{"remote on 0.0.0.0", "0.0.0.0:"},
+			{"remote on every address", "'*':"},
 		} {
 			t.Run(bind.name, func(t *testing.T) {
-				if bind.issue != "" {
-					knownIssue(t, bind.issue)
-				}
 				// ssh prints the port that the server chose.
 				spec := "-R " + bind.address + "0:127.0.0.1:" + echoPort
 				port, err := strconv.Atoi(forward(t, spec))
@@ -699,7 +689,7 @@ func TestOpenSSHClient(t *testing.T) {
 				}
 				address := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
 				connect := func() (net.Conn, error) { return net.DialTimeout("tcp", address, 10*time.Second) }
-				connTests(t, connect, issueHalfClose)
+				connTests(t, connect)
 				t.Run("canceled", func(t *testing.T) {
 					cancel(t, spec)
 					waitFor(t, "the server to stop listening", func() bool {
@@ -716,7 +706,7 @@ func TestOpenSSHClient(t *testing.T) {
 			path := filepath.Join(sockets, "remote.sock")
 			forward(t, "-R "+path+":127.0.0.1:"+echoPort)
 			connect := func() (net.Conn, error) { return net.DialTimeout("unix", path, 10*time.Second) }
-			connTests(t, connect, issueHalfClose)
+			connTests(t, connect)
 			t.Run("canceled", func(t *testing.T) {
 				cancel(t, "-R "+path+":127.0.0.1:"+echoPort)
 				waitFor(t, "the server to stop listening", func() bool {
@@ -729,7 +719,6 @@ func TestOpenSSHClient(t *testing.T) {
 			})
 		})
 		t.Run("remote to a port without a listener", func(t *testing.T) {
-			knownIssue(t, issueForwardEnd)
 			port, err := strconv.Atoi(forward(t, "-R 0.0.0.0:0:127.0.0.1:9"))
 			if err != nil || port == 0 {
 				t.Fatalf("the port of the forward: %v", err)
@@ -749,7 +738,6 @@ func TestOpenSSHClient(t *testing.T) {
 			}
 		})
 		t.Run("remote after its client is gone", func(t *testing.T) {
-			knownIssue(t, issueForwardEnd)
 			free, err := net.Listen("tcp", "127.0.0.1:0")
 			if err != nil {
 				t.Fatal(err)

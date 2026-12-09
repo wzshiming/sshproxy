@@ -27,8 +27,7 @@ go test -v .
 
 The tests with OpenSSH need docker, and run with `SSHPROXY_E2E_DOCKER=1`;
 they build the image of [e2e/openssh](e2e/openssh) unless
-`SSHPROXY_E2E_OPENSSH_IMAGE` names one. Tests of known issues of the server
-are skipped unless `SSHPROXY_E2E_KNOWN_ISSUES=1`.
+`SSHPROXY_E2E_OPENSSH_IMAGE` names one.
 
 ## License
 

@@ -187,9 +187,8 @@ func loopbackHostKey(t *testing.T) {
 }
 
 // connTests runs the tests of the connections that connect makes, through a
-// server, to an echo server. halfCloseIssue is the known issue that keeps a
-// connection of that server from being half-closed, if there is one.
-func connTests(t *testing.T, connect func() (net.Conn, error), halfCloseIssue string) {
+// server, to an echo server.
+func connTests(t *testing.T, connect func() (net.Conn, error)) {
 	for _, test := range []struct {
 		name   string
 		assert func(*testing.T, net.Conn)
@@ -199,9 +198,6 @@ func connTests(t *testing.T, connect func() (net.Conn, error), halfCloseIssue st
 		{"half-close", assertBulkEcho},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if test.name == "half-close" && halfCloseIssue != "" {
-				knownIssue(t, halfCloseIssue)
-			}
 			conn, err := connect()
 			if err != nil {
 				t.Fatal(err)
@@ -214,10 +210,10 @@ func connTests(t *testing.T, connect func() (net.Conn, error), halfCloseIssue st
 
 // dialTests runs the tests of the connections that dial opens to an echo
 // server, which its server reaches at address of network.
-func dialTests(t *testing.T, dial *sshproxy.Dialer, network, address, halfCloseIssue string) {
+func dialTests(t *testing.T, dial *sshproxy.Dialer, network, address string) {
 	connTests(t, func() (net.Conn, error) {
 		return dial.DialContext(context.Background(), network, address)
-	}, halfCloseIssue)
+	})
 }
 
 func loopbackDial(t *testing.T) {
@@ -230,19 +226,18 @@ func loopbackDial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Run("tcp4", func(t *testing.T) { dialTests(t, dial, "tcp", echo4, issueHalfClose) })
+	t.Run("tcp4", func(t *testing.T) { dialTests(t, dial, "tcp", echo4) })
 	t.Run("tcp6", func(t *testing.T) {
 		if !hasIPv6() {
 			t.Skip("this machine has no IPv6")
 		}
-		knownIssue(t, issueIPv6)
-		dialTests(t, dial, "tcp", serveEchoOn(t, "tcp", "[::1]:0"), issueHalfClose)
+		dialTests(t, dial, "tcp", serveEchoOn(t, "tcp", "[::1]:0"))
 	})
 	t.Run("host name", func(t *testing.T) {
-		dialTests(t, dial, "tcp", net.JoinHostPort("localhost", port), issueHalfClose)
+		dialTests(t, dial, "tcp", net.JoinHostPort("localhost", port))
 	})
 	t.Run("unix", func(t *testing.T) {
-		dialTests(t, dial, "unix", serveEchoOn(t, "unix", filepath.Join(socketDir(t), "echo.sock")), issueHalfClose)
+		dialTests(t, dial, "unix", serveEchoOn(t, "unix", filepath.Join(socketDir(t), "echo.sock")))
 	})
 
 	t.Run("without a context", func(t *testing.T) {
@@ -319,9 +314,9 @@ func loopbackDial(t *testing.T) {
 
 // listenTests runs the tests of ln, a listener of a server that forwards its
 // connections to this process, and which connect reaches.
-func listenTests(t *testing.T, ln net.Listener, connect func() (net.Conn, error), halfCloseIssue string) {
+func listenTests(t *testing.T, ln net.Listener, connect func() (net.Conn, error)) {
 	go echoAll(ln)
-	connTests(t, connect, halfCloseIssue)
+	connTests(t, connect)
 	t.Run("close", func(t *testing.T) {
 		if err := ln.Close(); err != nil {
 			t.Fatal(err)
@@ -344,15 +339,11 @@ func loopbackListen(t *testing.T) {
 	for _, address := range []string{":0", "0.0.0.0:0", "127.0.0.1:0", "localhost:0", "[::1]:0"} {
 		t.Run("tcp "+address, func(t *testing.T) {
 			host := "127.0.0.1"
-			switch {
-			case strings.HasPrefix(address, "["):
+			if strings.HasPrefix(address, "[") {
 				if !hasIPv6() {
 					t.Skip("this machine has no IPv6")
 				}
-				knownIssue(t, issueIPv6)
 				host = "::1"
-			case !strings.HasSuffix(address, "0.0.0.0:0") && address != ":0":
-				knownIssue(t, issueForwardAddress)
 			}
 			ln, err := dial.Listen(ctx, "tcp", address)
 			if err != nil {
@@ -368,7 +359,7 @@ func loopbackListen(t *testing.T) {
 			}
 			listenTests(t, ln, func() (net.Conn, error) {
 				return net.DialTimeout("tcp", net.JoinHostPort(host, port), 10*time.Second)
-			}, issueHalfClose)
+			})
 		})
 	}
 
@@ -384,7 +375,6 @@ func loopbackListen(t *testing.T) {
 	}
 
 	t.Run("tcp on a given port", func(t *testing.T) {
-		knownIssue(t, issueForwardAddress)
 		address := freePort(t)
 		ln, err := dial.Listen(ctx, "tcp", address)
 		if err != nil {
@@ -394,11 +384,10 @@ func loopbackListen(t *testing.T) {
 		if got := ln.Addr().String(); got != address {
 			t.Fatalf("the listener is at %s, want %s", got, address)
 		}
-		listenTests(t, ln, func() (net.Conn, error) { return net.DialTimeout("tcp", address, 10*time.Second) }, issueHalfClose)
+		listenTests(t, ln, func() (net.Conn, error) { return net.DialTimeout("tcp", address, 10*time.Second) })
 	})
 
 	t.Run("tcp after its client is gone", func(t *testing.T) {
-		knownIssue(t, issueForwardEnd)
 		address := freePort(t)
 		gone := newDialer(t, srv.ProxyURL())
 		if _, err := gone.Listen(ctx, "tcp", address); err != nil {
@@ -423,7 +412,7 @@ func loopbackListen(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer ln.Close()
-		listenTests(t, ln, func() (net.Conn, error) { return net.DialTimeout("unix", path, 10*time.Second) }, issueHalfClose)
+		listenTests(t, ln, func() (net.Conn, error) { return net.DialTimeout("unix", path, 10*time.Second) })
 
 		t.Run("again", func(t *testing.T) {
 			ln, err := dial.Listen(ctx, "unix", path)
@@ -489,10 +478,8 @@ func (b *syncBuffer) String() string {
 }
 
 // commandTests runs the tests of the commands that dial runs on its server.
-// running reports whether a process whose command line is given runs there,
-// and endIssue is the known issue that keeps that server from telling the
-// end of a command, if there is one.
-func commandTests(t *testing.T, dial *sshproxy.Dialer, running func(commandLine string) bool, endIssue string) {
+// running reports whether a process whose command line is given runs there.
+func commandTests(t *testing.T, dial *sshproxy.Dialer, running func(commandLine string) bool) {
 	ctx := context.Background()
 	stderr := &syncBuffer{}
 	dial.Stderr = stderr
@@ -508,9 +495,6 @@ func commandTests(t *testing.T, dial *sshproxy.Dialer, running func(commandLine 
 	})
 
 	t.Run("arguments", func(t *testing.T) {
-		if endIssue != "" {
-			knownIssue(t, endIssue)
-		}
 		// Each argument arrives as it is, whatever a shell would make of it.
 		args := []string{"a b", `c'd"e`, "$HOME", "*", `\n`, ""}
 		conn, err := dial.CommandDialContext(ctx, "printf", append([]string{"%s|"}, args...)...)
@@ -529,9 +513,6 @@ func commandTests(t *testing.T, dial *sshproxy.Dialer, running func(commandLine 
 	})
 
 	t.Run("standard error", func(t *testing.T) {
-		if endIssue != "" {
-			knownIssue(t, endIssue)
-		}
 		conn, err := dial.CommandDialContext(ctx, "sh", "-c", "echo to stderr >&2; echo to stdout")
 		if err != nil {
 			t.Fatal(err)
@@ -582,7 +563,7 @@ func loopbackCommand(t *testing.T) {
 	commandTests(t, dial, func(commandLine string) bool {
 		// pgrep does not find itself.
 		return exec.Command("pgrep", "-f", commandLine).Run() == nil
-	}, issueCommandEnd)
+	})
 }
 
 func loopbackPermissions(t *testing.T) {
