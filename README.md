@@ -15,6 +15,21 @@ This project is to add protocol support for the [Bridge](https://github.com/wzsh
 
 [Example](https://github.com/wzshiming/sshproxy/blob/master/cmd/sshproxy/main.go)
 
+## End-to-end tests
+
+The [e2e](e2e) module runs sshproxy against itself, against its command
+and against OpenSSH, in both directions:
+
+``` bash
+cd e2e
+go test -v .
+```
+
+The tests with OpenSSH need docker, and run with `SSHPROXY_E2E_DOCKER=1`;
+they build the image of [e2e/openssh](e2e/openssh) unless
+`SSHPROXY_E2E_OPENSSH_IMAGE` names one. Tests of known issues of the server
+are skipped unless `SSHPROXY_E2E_KNOWN_ISSUES=1`.
+
 ## License
 
 Licensed under the MIT License. See [LICENSE](https://github.com/wzshiming/sshproxy/blob/master/LICENSE) for the full license text.
