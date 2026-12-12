@@ -32,11 +32,16 @@ func NewSimpleServer(addr string) (*SimpleServer, error) {
 	if err != nil {
 		return nil, err
 	}
+	handshakeTimeout, err := serverHandshakeTimeout(addr)
+	if err != nil {
+		return nil, err
+	}
 
 	s := &SimpleServer{
 		Server: Server{
-			ServerConfig:    *config,
-			UserPermissions: userPermissions,
+			ServerConfig:     *config,
+			UserPermissions:  userPermissions,
+			HandshakeTimeout: handshakeTimeout,
 		},
 		Network:  "tcp",
 		Address:  host,
@@ -44,6 +49,27 @@ func NewSimpleServer(addr string) (*SimpleServer, error) {
 		Password: pwd,
 	}
 	return s, nil
+}
+
+// defaultHandshakeTimeout is the time a client has to authenticate, as
+// sshd.NewServer gives it: a connection that has not by then is closed.
+const defaultHandshakeTimeout = 10 * time.Second
+
+// serverHandshakeTimeout returns the handshake_timeout of addr, "0" for none.
+func serverHandshakeTimeout(addr string) (time.Duration, error) {
+	ur, err := url.Parse(addr)
+	if err != nil {
+		return 0, err
+	}
+	str := ur.Query().Get("handshake_timeout")
+	if str == "" {
+		return defaultHandshakeTimeout, nil
+	}
+	timeout, err := time.ParseDuration(str)
+	if err != nil || timeout < 0 {
+		return 0, fmt.Errorf("invalid handshake_timeout: %q", str)
+	}
+	return timeout, nil
 }
 
 func serverConfig(addr string) (user, pwd, host string, config *ssh.ServerConfig, userPermissions func(user string) sshd.Permissions, err error) {
