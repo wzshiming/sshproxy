@@ -155,7 +155,10 @@ func serverConfig(addr string) (user, pwd, host string, config *ssh.ServerConfig
 			permissionsFileUpdatePeriod := time.Duration(0)
 			permissionsFileUpdatePeriods := ur.Query()["permissions_file_update_period"]
 			if len(permissionsFileUpdatePeriods) != 0 {
-				permissionsFileUpdatePeriod, _ = time.ParseDuration(permissionsFileUpdatePeriods[0])
+				permissionsFileUpdatePeriod, err = time.ParseDuration(permissionsFileUpdatePeriods[0])
+				if err != nil || permissionsFileUpdatePeriod < 0 {
+					return "", "", "", nil, nil, fmt.Errorf("invalid permissions_file_update_period: %q", permissionsFileUpdatePeriods[0])
+				}
 			}
 			userPermissions = func(user string) sshd.Permissions {
 				file, ok := userFile(homeDir, user, sshDirName, permissionsFileName)
@@ -183,8 +186,15 @@ func serverConfig(addr string) (user, pwd, host string, config *ssh.ServerConfig
 		}
 	}
 
-	// must have be authenticated or not, default is false
-	authenticate, _ := strconv.ParseBool(ur.Query().Get("authenticate"))
+	// must have be authenticated or not, default is false. A value that is
+	// not a boolean is an error, not false: it would leave the server open.
+	authenticate := false
+	if authenticateStr := ur.Query().Get("authenticate"); authenticateStr != "" {
+		authenticate, err = strconv.ParseBool(authenticateStr)
+		if err != nil {
+			return "", "", "", nil, nil, fmt.Errorf("invalid authenticate: %q", authenticateStr)
+		}
+	}
 	if !authenticate && config.PasswordCallback == nil && config.PublicKeyCallback == nil && config.KeyboardInteractiveCallback == nil {
 		config.NoClientAuth = true
 	}
