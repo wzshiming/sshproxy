@@ -208,7 +208,8 @@ func userFile(homeDir, user, sshDirName, name string) (string, bool) {
 	return filepath.Join(homeDir, user, sshDirName, name), true
 }
 
-// Run the server
+// Run the server until it is closed, or until ctx is done, which closes it.
+// It returns sshd.ErrServerClosed then.
 func (s *SimpleServer) Run(ctx context.Context) error {
 	var listenConfig net.ListenConfig
 	if s.Listener == nil {
@@ -219,6 +220,8 @@ func (s *SimpleServer) Run(ctx context.Context) error {
 		s.Listener = listener
 	}
 	s.Address = s.Listener.Addr().String()
+	stop := context.AfterFunc(ctx, func() { s.Server.Close() })
+	defer stop()
 	return s.Serve(s.Listener)
 }
 
@@ -237,12 +240,17 @@ func (s *SimpleServer) Start(ctx context.Context) error {
 	return nil
 }
 
-// Close closes the listener
+// Close closes the listener and every connection the server serves, as
+// Server.Close does; see Server.Shutdown to let them end first.
 func (s *SimpleServer) Close() error {
-	if s.Listener == nil {
-		return nil
+	err := s.Server.Close()
+	if s.Listener != nil {
+		// Also when it is not served yet.
+		if lerr := s.Listener.Close(); lerr != nil && !sshd.IsClosedConnError(lerr) && err == nil {
+			err = lerr
+		}
 	}
-	return s.Listener.Close()
+	return err
 }
 
 // ProxyURL returns the URL of the proxy
