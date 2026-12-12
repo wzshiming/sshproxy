@@ -3,6 +3,7 @@ package sshproxy
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"fmt"
 	"net"
 	"net/url"
@@ -64,7 +65,10 @@ func serverConfig(addr string) (user, pwd, host string, config *ssh.ServerConfig
 		user := user
 		pwd := pwd
 		config.PasswordCallback = func(conn ssh.ConnMetadata, password []byte) (*ssh.Permissions, error) {
-			if conn.User() == user && string(password) == pwd {
+			// Both are compared, whatever the first gives.
+			userOK := equal(conn.User(), user)
+			pwdOK := equal(string(password), pwd)
+			if userOK && pwdOK {
 				return nil, nil
 			}
 			return nil, fmt.Errorf("denied")
@@ -196,6 +200,12 @@ func serverConfig(addr string) (user, pwd, host string, config *ssh.ServerConfig
 	}
 	host = net.JoinHostPort(host, port)
 	return user, pwd, host, config, userPermissions, nil
+}
+
+// equal reports whether a and b are equal, in a time that does not tell
+// how much of them is.
+func equal(a, b string) bool {
+	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }
 
 // userFile returns the path of the named file in the ssh directory of user
