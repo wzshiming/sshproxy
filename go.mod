@@ -3,7 +3,7 @@ module github.com/wzshiming/sshproxy
 go 1.25.0
 
 require (
-	github.com/wzshiming/sshd v0.4.1
+	github.com/wzshiming/sshd v0.5.0
 	golang.org/x/crypto v0.53.0
 )
 
