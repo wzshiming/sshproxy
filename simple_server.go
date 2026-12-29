@@ -35,8 +35,9 @@ func NewSimpleServer(addr string) (*SimpleServer, error) {
 
 	s := &SimpleServer{
 		Server: Server{
-			ServerConfig:    *config,
-			UserPermissions: userPermissions,
+			ServerConfig:     *config,
+			UserPermissions:  userPermissions,
+			HandshakeTimeout: 10 * time.Second,
 		},
 		Network:  "tcp",
 		Address:  host,
